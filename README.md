@@ -74,6 +74,36 @@ git add data/briefs.json && git commit -m "brief: 2026-12-03" && git push
 - **附件二进制不入库**：`.gitignore` 已挡 png/pdf/docx 等，`attachments` 只登记文件名与说明。
 - **手机号**：`--no-anon` 模式下命中 11 位手机号会告警，需人工复核。
 
+## 抓取消息（`tools/fetch_messages.py`）
+
+不再直读 SQLite + 外部 zstd 环境：本机 `wechat-backend`（端口 10392）的 HTTP API 已返回解密后的正文。
+
+```bash
+python3 tools/fetch_messages.py --date 2026-12-02          # 人读
+python3 tools/fetch_messages.py --date 2026-12-02 --json   # 机读
+```
+
+前置：后端在跑（`curl http://127.0.0.1:10392/api/health`），且已同步（`POST /api/chat/realtime/sync_all`）。
+
+### 卡片类消息（作业/通知）
+
+接口只给标题（如「布置了一份作业」），正文在 `pagepath` 里，需要三步：
+
+1. `GET /api/chat/messages/raw?username=<群>&message_id=<messageId>` 取 `message_content`；
+2. 去掉 `0x` 前缀按 hex 转字节，头 4 字节为 `28b52ffd` 时用 zstd 解压（用 `tools/venv`，见下）；
+3. 从 XML 里取 `pagepath` 的 `homeworkid`，再到小程序日志 `miniprogramLog/logN` 找 `request res`。
+
+**注意**：日志只有卡片被打开过才留响应。当天刚发的卡片往往还原不出正文——此时在 `todo` 里写「打开小程序查看」并注明老师、时间、标题，**绝不编造**。
+
+### 本地 Python 环境
+
+```bash
+~/ .local/bin/uv venv --python 3.11 tools/venv
+~/ .local/bin/uv pip install --python tools/venv/bin/python zstandard
+```
+
+`tools/venv/` 不入库，换机器按上面两行重建即可。
+
 ## 本地预览
 
 ```bash
