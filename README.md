@@ -16,8 +16,10 @@
 | `index.html` | 单页骨架 |
 | `assets/styles.css` | 样式（单栏收件箱风） |
 | `assets/app.js` | 日期切换 / 三态渲染 / 勾选持久化 |
-| `data/briefs.json` | 数据唯一真源，按日期累积 |
-| `tools/update_data.py` | 合并某一天的数据，纯标准库 |
+| `data/briefs/<date>.json` | 每天一个文件，数据真源 |
+| `data/briefs/index.json` | 目录：有哪些日期、各自 status |
+| `tools/update_data.py` | 写入某一天的数据，纯标准库 |
+| `tools/fetch_messages.py` | 走后端 API 抓当天消息 |
 | `robots.txt` | 禁止抓取 |
 
 ## 加一天数据
@@ -41,19 +43,20 @@
 }
 ```
 
-2. 合并：
+2. 写入（**每天一个文件**，互不覆盖）：
 
 ```bash
 python3 tools/update_data.py --date 2026-12-03 --payload /tmp/brief-2026-12-03.json
 ```
 
+会生成 `data/briefs/2026-12-03.json` 并刷新 `data/briefs/index.json`。某天重跑只替换那一天的文件，其他天一个字都不动。
+
 3. 提交推送：
 
 ```bash
-git add data/briefs.json && git commit -m "brief: 2026-12-03" && git push
+git add data/briefs && git commit -m "brief: 2026-12-03" && git push
 ```
 
-同日重复运行 = 覆盖当天条目（补记语义），不会产生重复。
 校验失败时**不写任何文件**，脚本以非零码退出并打印原因。
 
 ### status 三种取值

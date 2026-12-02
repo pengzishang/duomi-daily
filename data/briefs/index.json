@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "generatedAt": "2026-12-02 16:24",
+  "timezone": "Asia/Shanghai",
+  "dates": [
+    {
+      "date": "2026-11-26",
+      "status": "attachments_only"
+    },
+    {
+      "date": "2026-11-27",
+      "status": "full"
+    },
+    {
+      "date": "2026-11-30",
+      "status": "full"
+    },
+    {
+      "date": "2026-12-01",
+      "status": "full"
+    },
+    {
+      "date": "2026-12-02",
+      "status": "full"
+    }
+  ]
+}

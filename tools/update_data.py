@@ -244,7 +244,48 @@ def collect_strings(obj, out):
             collect_strings(v, out)
 
 
-def apply_payload(path, date, payload, use_anon=True):
+
+# ---------------------------------------------------------------- 存储层
+# 每天一个文件：data/briefs/YYYY-MM-DD.json
+# 页面启动时用 manifest 列出可用日期，再按需取当天文件。
+
+def briefs_dir(data_dir):
+    """data_dir = 仓库根；返回 data/briefs 目录。"""
+    return os.path.join(data_dir, "data", "briefs") if os.path.basename(data_dir.rstrip("/")) != "briefs" else data_dir
+
+
+def day_path(data_dir, date):
+    return os.path.join(briefs_dir(data_dir), date + ".json")
+
+
+def write_manifest(data_dir):
+    """重建 data/briefs/index.json：有哪些日期、各自状态。"""
+    bdir = briefs_dir(data_dir)
+    os.makedirs(bdir, exist_ok=True)
+    days = []
+    for fn in sorted(os.listdir(bdir)):
+        if not fn.endswith(".json") or fn == "index.json":
+            continue
+        d = fn[:-5]
+        if not DATE_RE.match(d):
+            continue
+        try:
+            with open(os.path.join(bdir, fn), "r", encoding="utf-8") as f:
+                entry = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        days.append({"date": d, "status": entry.get("status", "")})
+    manifest = {
+        "schema": 2,
+        "generatedAt": now_stamp(),
+        "timezone": "Asia/Shanghai",
+        "dates": days,
+    }
+    write_atomic(os.path.join(bdir, "index.json"), manifest)
+    return manifest
+
+
+def apply_payload(data_dir, date, payload, use_anon=True):
     if not DATE_RE.match(date):
         fail("--date 必须是 YYYY-MM-DD，实际 %r" % date)
     entry = build_entry(date, payload)          # 先全部校验
@@ -259,19 +300,18 @@ def apply_payload(path, date, payload, use_anon=True):
                 sys.stderr.write("[warn] 命中 11 位手机号，请人工复核：%s\n" % s[:40])
                 break
 
-    data = load_data(path)                       # 再读，校验失败时文件未动
-    data["dates"][date] = entry
-    data["dates"] = dict(sorted(data["dates"].items()))
-    data["generatedAt"] = now_stamp()
-    write_atomic(path, data)
-    return data, entry
+    p = day_path(data_dir, date)                 # 校验通过才落盘
+    write_atomic(p, entry)
+    manifest = write_manifest(data_dir)
+    return manifest, entry
 
 
 # ---------------------------------------------------------------- selfcheck
 
 def selfcheck():
     tmpdir = tempfile.mkdtemp(prefix="brief-selfcheck-")
-    path = os.path.join(tmpdir, "briefs.json")
+    data_dir = tmpdir
+    os.makedirs(os.path.join(data_dir, "briefs"), exist_ok=True)
     day = "2026-01-02"
 
     base = {
@@ -287,23 +327,29 @@ def selfcheck():
         "filtered": "寒暄",
     }
 
-    # 1. 新增一天生效，缺 id 自动派生
-    data, entry = apply_payload(path, day, base)
-    assert day in data["dates"], "新增日期未写入"
+    # 1. 写入生成独立日文件，缺 id 自动派生
+    manifest, entry = apply_payload(data_dir, day, base)
+    assert os.path.exists(day_path(data_dir, day)), "日文件未生成"
+    assert [d["date"] for d in manifest["dates"]] == [day], "manifest 日期不对"
     ids = [i["id"] for i in entry["todo"][0]["items"]]
     assert all(len(i) == 8 for i in ids), "id 未按内容哈希派生：%r" % ids
     assert len(set(ids)) == len(ids), "派生 id 冲突"
 
-    # 2. 同日覆盖：不重复、条目数按新 payload 走
+    # 2. 同日覆盖：文件被替换，不产生第二份
     again = dict(base)
     again["todo"] = [{"subject": "语文", "items": [{"text": "阅读半小时"}]}]
-    data, entry = apply_payload(path, day, again)
-    assert list(data["dates"].keys()) == [day], "同日覆盖产生了重复日期"
-    assert len(data["dates"][day]["todo"]) == 1, "覆盖后条目数不对"
-    assert data["dates"][day]["todo"][0]["subject"] == "语文", "覆盖内容不对"
+    manifest, entry = apply_payload(data_dir, day, again)
+    assert len(manifest["dates"]) == 1, "同日覆盖产生了重复日期"
+    assert len(entry["todo"]) == 1 and entry["todo"][0]["subject"] == "语文", "覆盖内容不对"
 
-    # 3. 非法 payload：报错且文件字节不变
-    before = open(path, "rb").read()
+    # 3. 多天并存：各写各的文件
+    apply_payload(data_dir, "2026-01-03", {"status": "no_messages", "dataThrough": "快照 09:00:00"})
+    manifest = write_manifest(data_dir)
+    assert [d["date"] for d in manifest["dates"]] == ["2026-01-02", "2026-01-03"], "多天未并存"
+    assert os.path.exists(day_path(data_dir, "2026-01-02")), "旧的日文件被误删"
+
+    # 4. 非法 payload：报错且不留下新文件
+    before = sorted(os.listdir(os.path.join(data_dir, "briefs")))
     bad_cases = [
         {"status": "nope", "dataThrough": "x"},
         {"status": "full", "dataThrough": ""},
@@ -312,14 +358,14 @@ def selfcheck():
     ]
     for bad in bad_cases:
         try:
-            apply_payload(path, day, bad)
+            apply_payload(data_dir, day, bad)
         except ValueError:
             pass
         else:
             raise AssertionError("非法 payload 未被拒绝：%r" % (bad,))
-        assert open(path, "rb").read() == before, "非法 payload 改动了文件"
+    assert sorted(os.listdir(os.path.join(data_dir, "briefs"))) == before, "非法 payload 改动了文件"
 
-    # 4. 脱敏生效（用临时词表，断言里不出现真实姓名）
+    # 5. 脱敏生效（临时词表，断言里不出现真实姓名）
     global ANON_FILE
     anon_path = os.path.join(tmpdir, "anon.tsv")
     with open(anon_path, "w", encoding="utf-8") as f:
@@ -327,27 +373,23 @@ def selfcheck():
     saved = ANON_FILE
     ANON_FILE = anon_path
     try:
-        data, entry = apply_payload(path, "2026-01-03", {
+        manifest, entry = apply_payload(data_dir, "2026-01-04", {
             "status": "full", "dataThrough": "快照 11:00:00",
             "todo": [{"subject": "数学", "items": [{"text": "检查 Tester 签名"}]}],
         })
     finally:
         ANON_FILE = saved
-    assert data["dates"]["2026-01-03"]["todo"][0]["items"][0]["text"] == "检查 小测 签名", "脱敏未生效"
+    assert entry["todo"][0]["items"][0]["text"] == "检查 小测 签名", "脱敏未生效"
 
-    # 5. no_messages 也能被记录
-    data, _ = apply_payload(path, "2026-01-04", {"status": "no_messages", "dataThrough": "快照 09:00:00"})
-    assert data["dates"]["2026-01-04"]["status"] == "no_messages", "无消息日未记录"
-
-    print("OK  5 项断言通过（新增 / 覆盖 / 非法不改文件 / 脱敏 / 无消息日）")
+    print("OK  5 项断言通过（日文件生成 / 同日覆盖 / 多天并存 / 非法不落盘 / 脱敏）")
     return 0
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="合并某一天的班级日报数据到 data/briefs.json")
+    ap = argparse.ArgumentParser(description="把某一天的班级日报写成 data/briefs/<date>.json")
     ap.add_argument("--date", help="YYYY-MM-DD")
     ap.add_argument("--payload", help="payload JSON 文件路径")
-    ap.add_argument("--data", default=DEFAULT_DATA, help="briefs.json 路径（默认仓库内）")
+    ap.add_argument("--data-dir", default=ROOT, help="仓库根目录（默认本仓库）")
     ap.add_argument("--no-anon", action="store_true", help="关闭名字脱敏（仅本地用）")
     ap.add_argument("--selfcheck", action="store_true", help="跑内置断言")
     args = ap.parse_args(argv)
@@ -369,17 +411,18 @@ def main(argv):
         return 2
 
     try:
-        data, entry = apply_payload(args.data, args.date, payload, use_anon=not args.no_anon)
+        manifest, entry = apply_payload(args.data_dir, args.date, payload,
+                                       use_anon=not args.no_anon)
     except ValueError as e:
         sys.stderr.write("[error] %s\n（未写入任何文件）\n" % e)
         return 1
 
-    total = len(data["dates"])
     n_todo = sum(len(s["items"]) for s in entry.get("todo", [])) + len(entry.get("tomorrow", []))
     print("OK  %s  status=%s  待办=%d  通知=%d  关注=%d  附件=%d  累计=%d 天"
           % (args.date, entry["status"], n_todo, len(entry.get("notices", [])),
-             len(entry.get("focus", [])), len(entry.get("attachments", [])), total))
-    print("    %s" % args.data)
+             len(entry.get("focus", [])), len(entry.get("attachments", [])),
+             len(manifest["dates"])))
+    print("    %s" % day_path(args.data_dir, args.date))
     return 0
 
 

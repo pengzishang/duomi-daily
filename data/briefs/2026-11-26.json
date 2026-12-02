@@ -1,0 +1,12 @@
+{
+  "status": "attachments_only",
+  "dataThrough": "该日未生成日报正文",
+  "note": "只保存了附件，没有生成日报正文。",
+  "attachments": [
+    {
+      "name": "数学小练④.docx",
+      "type": "DOCX",
+      "note": "图片练习卷，正文以小程序作业卡为准；原件未入库"
+    }
+  ]
+}

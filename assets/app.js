@@ -1,8 +1,12 @@
-/* 班级日报 · C 版单页。数据来自 ./data/briefs.json，勾选只存本机 localStorage。 */
+/* 班级日报 · C 版单页。数据按天存放在 ./data/briefs/<date>.json，index.json 作目录；勾选只存本机 localStorage。 */
 (function () {
   "use strict";
 
-  var DATA = { dates: {} };
+  // 每天一个文件：data/briefs/<date>.json，index.json 列出可用日期。
+  // dayCache 存已取回的日文件；manifestDates 存「有哪些天」，用来画胶囊条小圆点。
+  var dayCache = {};
+  var manifestDates = {};
+  var manifestReady = false;
   var today = shanghaiToday();
   var WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -58,8 +62,20 @@
   }
   function goDate(d) { location.hash = "#date=" + d; }
 
-  function dayOf(d) { return DATA.dates[d] || null; }
-  function statusOf(d) { var x = dayOf(d); return x ? x.status : "missing"; }
+  function dayOf(d) { return dayCache[d] || null; }
+  function statusOf(d) {
+    var x = dayCache[d];
+    if (x) return x.status;
+    // 还没取回这一天时，先用 manifest 判断「有没有」，避免把已存在的日子画成空
+    return manifestDates[d] || "missing";
+  }
+
+  function loadDay(d) {
+    if (dayCache[d] || !manifestDates[d]) return Promise.resolve(dayCache[d] || null);
+    return fetch("./data/briefs/" + d + ".json", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (j) { dayCache[d] = j; return j; });
+  }
 
   function countTodo(day) {
     var n = (day.tomorrow || []).length;
@@ -251,19 +267,27 @@
     }
   });
 
-  window.addEventListener("hashchange", render);
+  function route() {
+    var d = currentDate();
+    loadDay(d).then(function () { render(); }).catch(function () { render(); });
+  }
+  window.addEventListener("hashchange", route);
 
-  fetch("./data/briefs.json", { cache: "no-store" })
+  fetch("./data/briefs/index.json", { cache: "no-store" })
     .then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     })
     .then(function (j) {
-      DATA = j && j.dates ? j : { dates: {} };
-      render();
+      var list = (j && j.dates) || [];
+      manifestDates = {};
+      list.forEach(function (x) { if (x && x.date) manifestDates[x.date] = x.status || "full"; });
+      manifestReady = true;
+      return loadDay(currentDate());
     })
+    .then(function () { render(); })
     .catch(function (err) {
-      fail("无法读取 data/briefs.json。若从文件直接打开会触发浏览器同源限制，请用本地静态服务或线上地址访问。",
+      fail("无法读取 data/briefs/index.json。若从文件直接打开会触发浏览器同源限制，请用本地静态服务或线上地址访问。",
         String(err && err.message ? err.message : err));
     });
 })();
