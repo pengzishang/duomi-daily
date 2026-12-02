@@ -13,6 +13,9 @@
 *.zip
 __pycache__/
 *.pyc
+# 本地 Python 环境（体积大，按需重建）
+tools/venv/
+.venv/
 .env
 .env.*
 # 本地 agent 记忆与日志（个人上下文，绝不入库）
