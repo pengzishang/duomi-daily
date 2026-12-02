@@ -1,0 +1,99 @@
+# 多米-日常作业 · 班级日报
+
+两个微信群汇出的每日 TODO 简报，单页按日期回看。
+
+线上地址：https://pengzishang.github.io/duomi-daily/
+
+## 它是什么
+
+一个静态页，不再「一天一个网页」：顶部日期条 + 近 7 天胶囊条，选哪天看哪天，默认今天（Asia/Shanghai）。
+`/class-daily-brief` 每次运行只做一件事——把当天简报写进 `data/briefs.json` 并推送，页面自动累积成台账。
+
+## 目录
+
+| 路径 | 作用 |
+|---|---|
+| `index.html` | 单页骨架 |
+| `assets/styles.css` | 样式（单栏收件箱风） |
+| `assets/app.js` | 日期切换 / 三态渲染 / 勾选持久化 |
+| `data/briefs.json` | 数据唯一真源，按日期累积 |
+| `tools/update_data.py` | 合并某一天的数据，纯标准库 |
+| `robots.txt` | 禁止抓取 |
+
+## 加一天数据
+
+1. 写 payload（字段见下）到临时文件，例如 `/tmp/brief-2026-12-03.json`：
+
+```json
+{
+  "date": "2026-12-03",
+  "status": "full",
+  "dataThrough": "快照 18:20:11 · 作业卡正文经小程序日志核实",
+  "tomorrow": [{ "text": "明天体测，穿运动鞋" }],
+  "todo": [
+    { "subject": "数学", "emoji": "🔢", "color": "math",
+      "items": [{ "text": "每天玩数学游戏 20 分钟并签名" }] }
+  ],
+  "notices": [{ "text": "护学岗 12-10 起轮班", "source": "11-30" }],
+  "focus": [{ "text": "听写背诵 PDF 可复习", "source": "12-01" }],
+  "attachments": [{ "name": "某通知.pdf", "type": "PDF", "note": "原件在本地，未入库" }],
+  "filtered": "其他孩子点名、撤回消息、寒暄致谢"
+}
+```
+
+2. 合并：
+
+```bash
+python3 tools/update_data.py --date 2026-12-03 --payload /tmp/brief-2026-12-03.json
+```
+
+3. 提交推送：
+
+```bash
+git add data/briefs.json && git commit -m "brief: 2026-12-03" && git push
+```
+
+同日重复运行 = 覆盖当天条目（补记语义），不会产生重复。
+校验失败时**不写任何文件**，脚本以非零码退出并打印原因。
+
+### status 三种取值
+
+| status | 含义 | 页面表现 |
+|---|---|---|
+| `full` | 正常日报 | TODO / 通知 / 关注 / 附件 |
+| `no_messages` | 已核实当天两群确实没消息 | 「当日无班级群消息」，日历上也留痕 |
+| `attachments_only` | 只存了附件，没出正文 | 附件列表 + 「未生成简报」 |
+| （缺省） | 从没跑过 | 「暂无数据」 |
+
+`no_messages` 必须记录，否则日历上分不清「没生成」和「当天真没消息」。
+
+## 字段约定
+
+- **条目 id**：payload 里不用写，脚本按 `md5(text)[:8]` 派生——列表重排不丢勾选。
+- **名字脱敏**：默认把真名换成小名（多米 / 班主任 / 数学老师 / 英语老师）。本仓库是公开仓库，Notes 和聊天里的全名版不要往这里放。仅本地看可用 `--no-anon`。
+- **附件二进制不入库**：`.gitignore` 已挡 png/pdf/docx 等，`attachments` 只登记文件名与说明。
+- **手机号**：`--no-anon` 模式下命中 11 位手机号会告警，需人工复核。
+
+## 本地预览
+
+```bash
+python3 -m http.server 8767 --bind 127.0.0.1
+# 打开 http://127.0.0.1:8767/index.html
+```
+
+页面用 `fetch` 读 `data/briefs.json`，直接双击 `index.html`（file://）会被浏览器同源策略挡住，必须走 http。
+
+## 自检
+
+```bash
+python3 tools/update_data.py --selfcheck
+```
+
+覆盖五项断言：新增生效、同日覆盖不重复、非法 payload 不改文件、脱敏生效、无消息日可记录。
+
+## 交互
+
+- 默认今天（Asia/Shanghai，不跟浏览器时区）。
+- 日期写进 URL `#date=YYYY-MM-DD`，可分享、前进后退可用。
+- 未来日期禁用；某天没数据时给「查看昨天 / 回到今天」。
+- 勾选只存本机 localStorage，不写回数据源。

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="班级日报 · 按日期回看">
+<meta name="theme-color" content="#fafaf8">
+<title>班级日报</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="shell">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">多</span>
+      <span class="brand-name">班级日报</span>
+    </div>
+    <div class="datebar" id="datebar">
+      <button class="navbtn" id="prev-day" type="button" aria-label="上一天">‹</button>
+      <div class="date-picker-wrap">
+        <input type="date" id="date-input" aria-label="选择日期">
+        <button class="today-btn" id="today-btn" type="button">今天</button>
+      </div>
+      <button class="navbtn" id="next-day" type="button" aria-label="下一天">›</button>
+    </div>
+  </header>
+
+  <div class="strip" id="strip" aria-label="近七天日期"></div>
+
+  <main id="main">
+    <div class="content" id="content"></div>
+    <aside class="side" id="side" aria-label="附件"></aside>
+  </main>
+  <footer class="foot" id="foot"></footer>
+</div>
+<script src="./assets/app.js"></script>
+</body>
+</html>

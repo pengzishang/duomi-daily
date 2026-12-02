@@ -1,0 +1,22 @@
+# 只放页面与提炼数据；附件二进制一律不入库
+.DS_Store
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.pdf
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.zip
+__pycache__/
+*.pyc
+.env
+.env.*
+# 本地 agent 记忆与日志（个人上下文，绝不入库）
+.deepseek-harness/
+.workbuddy/
+.workbuddy-ai/
+.agent-teams/
