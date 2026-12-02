@@ -285,7 +285,56 @@ def write_manifest(data_dir):
     return manifest
 
 
-def apply_payload(data_dir, date, payload, use_anon=True):
+
+def merge_entry(old, new):
+    """增量合并当天的条目：以 text 为键取并集，同键以新值为准。
+
+    - todo：按 subject 合并，同科目内 items 取并集
+    - tomorrow/notices/focus：按 text 取并集
+    - attachments：按 name 取并集
+    - 标量（status/title/dataThrough/filtered/note）以新值为准
+    """
+    out = dict(old)
+    for k, v in new.items():
+        if k in ("status", "title", "dataThrough", "filtered", "note"):
+            out[k] = v
+
+    def by_text(items, key="text"):
+        seen = {}
+        order = []
+        for it in items or []:
+            t = it.get(key, "")
+            if not t:
+                continue
+            if t not in seen:
+                order.append(t)
+            seen[t] = it
+        return [seen[t] for t in order]
+
+    for field in ("tomorrow", "notices", "focus"):
+        if field in new:
+            out[field] = by_text(list(old.get(field) or []) + list(new.get(field) or []))
+
+    if "attachments" in new:
+        out["attachments"] = by_text(list(old.get("attachments") or []) + list(new.get("attachments") or []), key="name")
+
+    if "todo" in new:
+        merged = []
+        index = {}
+        for sub in list(old.get("todo") or []) + list(new.get("todo") or []):
+            name = sub.get("subject", "")
+            if name not in index:
+                index[name] = {"subject": name, "emoji": sub.get("emoji", ""), "items": []}
+                merged.append(index[name])
+            cur = index[name]
+            if sub.get("emoji"):
+                cur["emoji"] = sub["emoji"]
+            cur["items"] = by_text(cur["items"] + list(sub.get("items") or []))
+        out["todo"] = merged
+
+    return out
+
+def apply_payload(data_dir, date, payload, use_anon=True, merge=True):
     if not DATE_RE.match(date):
         fail("--date 必须是 YYYY-MM-DD，实际 %r" % date)
     entry = build_entry(date, payload)          # 先全部校验
@@ -301,6 +350,13 @@ def apply_payload(data_dir, date, payload, use_anon=True):
                 break
 
     p = day_path(data_dir, date)                 # 校验通过才落盘
+    if merge and os.path.exists(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                old = json.load(f)
+            entry = merge_entry(old, entry)
+        except (OSError, json.JSONDecodeError):
+            sys.stderr.write("[warn] 旧的日文件无法读取，按整份覆盖写入\n")
     write_atomic(p, entry)
     manifest = write_manifest(data_dir)
     return manifest, entry
@@ -335,12 +391,13 @@ def selfcheck():
     assert all(len(i) == 8 for i in ids), "id 未按内容哈希派生：%r" % ids
     assert len(set(ids)) == len(ids), "派生 id 冲突"
 
-    # 2. 同日覆盖：文件被替换，不产生第二份
+    # 2. 同日多次运行：仍是同一天、只有一个条目，且内容增量累加
     again = dict(base)
     again["todo"] = [{"subject": "语文", "items": [{"text": "阅读半小时"}]}]
     manifest, entry = apply_payload(data_dir, day, again)
-    assert len(manifest["dates"]) == 1, "同日覆盖产生了重复日期"
-    assert len(entry["todo"]) == 1 and entry["todo"][0]["subject"] == "语文", "覆盖内容不对"
+    assert len(manifest["dates"]) == 1, "同日重跑产生了重复日期"
+    subjects = [s["subject"] for s in entry["todo"]]
+    assert "数学" in subjects and "语文" in subjects, "同日重跑未合并科目：%r" % subjects
 
     # 3. 多天并存：各写各的文件
     apply_payload(data_dir, "2026-01-03", {"status": "no_messages", "dataThrough": "快照 09:00:00"})
@@ -381,7 +438,33 @@ def selfcheck():
         ANON_FILE = saved
     assert entry["todo"][0]["items"][0]["text"] == "检查 小测 签名", "脱敏未生效"
 
-    print("OK  5 项断言通过（日文件生成 / 同日覆盖 / 多天并存 / 非法不落盘 / 脱敏）")
+    # 6. 增量合并：第二次只给一条，旧条目必须还在',
+    apply_payload(data_dir, "2026-01-05", {
+        "status": "full", "dataThrough": "快照 10:00:00",
+        "todo": [{"subject": "数学", "items": [{"text": "第一条"}]}],
+        "tomorrow": [{"text": "明日甲"}],
+    })
+    manifest, entry = apply_payload(data_dir, "2026-01-05", {
+        "status": "full", "dataThrough": "快照 11:00:00",
+        "todo": [{"subject": "数学", "items": [{"text": "第二条"}]},
+                 {"subject": "语文", "items": [{"text": "语文项"}]}],
+        "tomorrow": [{"text": "明日乙"}],
+    })
+    texts = [i["text"] for s in entry["todo"] for i in s["items"]]
+    assert "第一条" in texts and "第二条" in texts, "增量合并丢了旧待办：%r" % texts
+    assert any(s["subject"] == "语文" for s in entry["todo"]), "新增科目丢了"
+    assert [t["text"] for t in entry["tomorrow"]] == ["明日甲", "明日乙"], "明日事项未取并集"
+    assert entry["dataThrough"] == "快照 11:00:00", "dataThrough 应取最新"
+
+    # 7. --replace 才整份替换'
+    manifest, entry = apply_payload(data_dir, "2026-01-05", {
+        "status": "full", "dataThrough": "快照 12:00:00",
+        "todo": [{"subject": "数学", "items": [{"text": "只剩这条"}]}],
+    }, merge=False)
+    texts = [i["text"] for s in entry["todo"] for i in s["items"]]
+    assert texts == ["只剩这条"], "replace 未整份替换：%r" % texts
+
+    print("OK  7 项断言通过（日文件生成 / 同日覆盖 / 多天并存 / 非法不落盘 / 脱敏 / 增量合并 / 整份替换）")
     return 0
 
 
@@ -391,6 +474,8 @@ def main(argv):
     ap.add_argument("--payload", help="payload JSON 文件路径")
     ap.add_argument("--data-dir", default=ROOT, help="仓库根目录（默认本仓库）")
     ap.add_argument("--no-anon", action="store_true", help="关闭名字脱敏（仅本地用）")
+    ap.add_argument("--replace", action="store_true",
+                    help="整份替换当天文件（默认是增量合并，保留已有条目）")
     ap.add_argument("--selfcheck", action="store_true", help="跑内置断言")
     args = ap.parse_args(argv)
 
@@ -412,14 +497,15 @@ def main(argv):
 
     try:
         manifest, entry = apply_payload(args.data_dir, args.date, payload,
-                                       use_anon=not args.no_anon)
+                                       use_anon=not args.no_anon,
+                                       merge=not args.replace)
     except ValueError as e:
         sys.stderr.write("[error] %s\n（未写入任何文件）\n" % e)
         return 1
 
     n_todo = sum(len(s["items"]) for s in entry.get("todo", [])) + len(entry.get("tomorrow", []))
-    print("OK  %s  status=%s  待办=%d  通知=%d  关注=%d  附件=%d  累计=%d 天"
-          % (args.date, entry["status"], n_todo, len(entry.get("notices", [])),
+    print("OK  %s  status=%s  %s  待办=%d  通知=%d  关注=%d  附件=%d  累计=%d 天"
+          % (args.date, entry["status"], "整份替换" if args.replace else "增量合并", n_todo, len(entry.get("notices", [])),
              len(entry.get("focus", [])), len(entry.get("attachments", [])),
              len(manifest["dates"])))
     print("    %s" % day_path(args.data_dir, args.date))
