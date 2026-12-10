@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "generatedAt": "2026-12-09 16:07",
+  "generatedAt": "2026-12-10 16:04",
   "timezone": "Asia/Shanghai",
   "dates": [
     {
@@ -41,6 +41,10 @@
     },
     {
       "date": "2026-12-09",
+      "status": "full"
+    },
+    {
+      "date": "2026-12-10",
       "status": "full"
     }
   ]
