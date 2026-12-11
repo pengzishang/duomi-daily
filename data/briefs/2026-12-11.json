@@ -1,0 +1,21 @@
+{
+  "status": "full",
+  "dataThrough": "微信同步快照 2026-12-11 16:00:46（目标日班级群 7 条、家长群 1 条；check_homework 核实英语有具体作业，语文和数学未齐）",
+  "tomorrow": [],
+  "todo": [
+    {
+      "subject": "英语",
+      "emoji": "🔤",
+      "items": [
+        {
+          "text": "周末英语跨学科作业：沿黑色边框剪下英语书第一页夹着的3张小卡片，贴在A4底板上制作主题海报，标题为 Green Shenzhen in My Eyes；底板可手绘或用AI生成，不可直接打印卡片图片。",
+          "id": "843ba212"
+        }
+      ]
+    }
+  ],
+  "notices": [],
+  "focus": [],
+  "filtered": "家长间联系与无关交流",
+  "attachments": []
+}
