@@ -1,15 +1,15 @@
 {
   "status": "full",
-  "dataThrough": "微信同步快照 2026-12-14 16:00:47（北京时间）；已核对当日班级群3条、家长群0条；check_homework 输出 ready=false，缺语文、数学、英语；两张班主任作业卡 cards_log 均无正文日志。",
+  "dataThrough": "微信同步快照 2026-12-14 16:00:47；16:04通过点击卡片生成本地日志并还原正文；check_homework 复核 ready=false，缺数学、英语。",
   "tomorrow": [],
   "todo": [
     {
-      "subject": "待核实",
-      "emoji": "📌",
+      "subject": "语文",
+      "emoji": "📖",
       "items": [
         {
-          "text": "打开小程序查看具体题目（班主任，12-14 14:32，卡片“布置了一份作业”；正文未能从本地日志还原，check_homework 未判定为任一学科作业）",
-          "id": "7e2ccc4f"
+          "text": "《两件宝》背诵、王朝霞；预习语文园地七；阅读半小时（刘老师，12-14 14:32）",
+          "id": "a40dd510"
         }
       ]
     }
@@ -21,7 +21,7 @@
     }
   ],
   "focus": [],
-  "filtered": "无关旧消息、其他孩子的站岗通知与寒暄",
+  "filtered": "",
   "attachments": [
     {
       "name": "英语老师 10:25 班级群视频",
